@@ -55,10 +55,11 @@ FISCAL_MONTHS = [
 ]
 
 # ── サブチャンネル更新リスト ──────────────────────────
-# ここに並べたチャンネルが、毎日の自動更新でダッシュボードの「サブチャンネル」欄に反映される。
-#   platform "youtube"   : channel_id を書けば、登録者数・総再生数・動画数を公開統計から毎日取得する
-#                          （未明シアターの認証のままで取得できる。収益などの非公開の数値は取れない）
-#   platform "instagram" : このスクリプトでは数値を取得しない（一覧に表示するだけ）
+# ここに並べたチャンネルが、ダッシュボードの「サブチャンネル」欄（月間再生数・総合再生数・フォロワー数）に出る。
+#   platform "youtube"   : このスクリプトが毎朝、公開統計（登録者数・総再生数）を取得する。
+#                          月間再生数は「総再生数 − その月の最初に記録した総再生数」で出す。
+#   platform "instagram" : このスクリプトは触らない。update_sub_instagram.py（Metricool の数値を
+#                          定期タスクが渡す）が更新する。ここでは一覧への登録だけ。
 SUB_CHANNELS = [
     {
         "key": "kaii_youtube",
@@ -414,13 +415,22 @@ def load_sub_channels():
     return {item.get("key"): item for item in data.get("items", []) if item.get("key")}
 
 
+def _month_key(d):
+    return f"{d.year:04d}-{d.month:02d}"
+
+
 def get_sub_channels(youtube, debug=False):
     """
-    SUB_CHANNELS（更新リスト）の現在値を取得し、前回までの日次履歴に今日の値を足して返す。
+    SUB_CHANNELS（更新リスト）のうち YouTube の現在値を取得して返す。
     Returns: { "updated": "YYYY-MM-DD", "items": [...] }
-    取得に失敗したチャンネルは前回の値をそのまま残す（本体の更新は止めない）。
+      各 item: followers / total_views / monthly_views{"YYYY-MM": n} / month_base{"YYYY-MM": 月初の総再生数}
+               / history{dates, followers, total_views}
+    Instagram の item は index.html に入っている値をそのまま残す（update_sub_instagram.py の担当）。
+    取得に失敗したチャンネルも前回の値を残す（本体の更新は止めない）。
     """
-    today = date.today().strftime("%Y-%m-%d")
+    today_d = date.today()
+    today = today_d.strftime("%Y-%m-%d")
+    ym = _month_key(today_d)
     prev = load_sub_channels()
 
     # YouTube は ID をまとめて1回で取得（公開統計。クォータ1）
@@ -445,41 +455,54 @@ def get_sub_channels(youtube, debug=False):
     items = []
     for conf in SUB_CHANNELS:
         old = prev.get(conf["key"], {})
-        item = {
+        item = dict(old)                      # 前回の値・履歴・Instagram の数値はそのまま引き継ぐ
+        item.update({
             "key":      conf["key"],
             "platform": conf.get("platform"),
             "name":     conf.get("name"),
             "url":      conf.get("url"),
             "handle":   conf.get("handle"),
-            "subs":     old.get("subs"),
-            "views":    old.get("views"),
-            "videos":   old.get("videos"),
-            "fetched":  old.get("fetched"),
-            "history":  old.get("history") or {"dates": [], "subs": [], "views": []},
-        }
+        })
+        for k, default in (("followers", None), ("total_views", None), ("fetched", None)):
+            item.setdefault(k, default)
+        item["monthly_views"] = dict(item.get("monthly_views") or {})
+        item["month_base"]    = dict(item.get("month_base") or {})
+        h = item.get("history") or {}
+        item["history"] = {k: list(h.get(k) or []) for k in ("dates", "followers", "total_views")}
+        h = item["history"]
+
         ch = stats_by_id.get(conf.get("channel_id"))
         if ch:
             st = ch.get("statistics", {})
-            subs = None if st.get("hiddenSubscriberCount") else to_int(st.get("subscriberCount"))
-            item.update({
-                "subs":    subs,
-                "views":   to_int(st.get("viewCount")),
-                "videos":  to_int(st.get("videoCount")),
-                "fetched": today,
-            })
-            h = item["history"]
+            subs  = None if st.get("hiddenSubscriberCount") else to_int(st.get("subscriberCount"))
+            total = to_int(st.get("viewCount"))
+            if total is not None:
+                # 月の基準値（その月に最初に記録した総再生数）。無ければ直前の記録、それも無ければ今の値。
+                if ym not in item["month_base"]:
+                    last_total = next((v for v in reversed(h["total_views"]) if v is not None), None)
+                    new_base = last_total if last_total is not None else total
+                    # 月が替わったら、前月分を「新しい基準 − 前月の基準」で確定させる
+                    prev_d = today_d.replace(day=1) - timedelta(days=1)
+                    pym = _month_key(prev_d)
+                    if pym in item["month_base"]:
+                        item["monthly_views"][pym] = max(0, new_base - item["month_base"][pym])
+                    item["month_base"][ym] = new_base
+                item["monthly_views"][ym] = max(0, total - item["month_base"][ym])
+            item.update({"followers": subs, "total_views": total, "fetched": today})
             if h["dates"] and h["dates"][-1] == today:      # 同じ日に2回実行したら上書き
-                h["subs"][-1], h["views"][-1] = item["subs"], item["views"]
+                h["followers"][-1], h["total_views"][-1] = subs, total
             else:
-                h["dates"].append(today); h["subs"].append(item["subs"]); h["views"].append(item["views"])
-            for k in ("dates", "subs", "views"):
+                h["dates"].append(today); h["followers"].append(subs); h["total_views"].append(total)
+            for k in ("dates", "followers", "total_views"):
                 h[k] = h[k][-SUB_HISTORY_MAX:]
-            subs_txt = f"{subs:,}" if subs is not None else "非公開"
-            print(f"  📡 {conf['name']}: 登録者 {subs_txt} / 総再生 {item['views']:,} / 動画 {item['videos']:,}")
+            fmt = lambda v: f"{v:,}" if v is not None else "—"
+            print(f"  📡 {conf['name']}: 月間 {fmt(item['monthly_views'].get(ym))} / 総合 {fmt(total)} / 登録者 {fmt(subs)}")
         elif conf.get("platform") == "youtube":
             print(f"  ⚠️  {conf['name']}: 取得できませんでした（channel_id を確認してください）")
         else:
-            print(f"  ・ {conf['name']}: 一覧のみ（{conf.get('platform')} は数値の自動取得なし）")
+            print(f"  ・ {conf['name']}: 変更なし（{conf.get('platform')} は update_sub_instagram.py が更新）")
+        if not item["month_base"]:
+            item.pop("month_base")           # YouTube 以外には不要
         items.append(item)
 
     return {"updated": today, "items": items}

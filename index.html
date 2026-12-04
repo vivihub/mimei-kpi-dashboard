@@ -176,7 +176,7 @@
     </div>
     <div class="subch-wrap">
       <table class="subch-table">
-        <thead><tr><th>チャンネル</th><th>登録者・フォロワー</th><th>前回比</th><th>総再生数</th><th>動画数</th></tr></thead>
+        <thead><tr><th>チャンネル</th><th>月間再生数（<span id="subChannelMonth"></span>）</th><th>総合再生数</th><th>フォロワー数</th></tr></thead>
         <tbody id="subChannelBody"></tbody>
       </table>
     </div>
@@ -320,9 +320,9 @@ let ACTUALS = {
   ]
 };
 
-// サブチャンネル（fetch_youtube.py の SUB_CHANNELS＝更新リストから自動更新）
+// サブチャンネル（YouTube は fetch_youtube.py、Instagram は update_sub_instagram.py が自動更新）
 let SUB_CHANNELS = {
-  "updated": null,
+  "updated": "2026-12-04",
   "items": [
     {
       "key": "kaii_youtube",
@@ -330,14 +330,23 @@ let SUB_CHANNELS = {
       "name": "聞かせて、怪異放送。",
       "url": "https://www.youtube.com/channel/UC15HVDvEfp8tdHlkGnjAO8Q",
       "handle": null,
-      "subs": null,
-      "views": null,
-      "videos": null,
-      "fetched": null,
+      "followers": 10,
+      "total_views": 14589,
+      "monthly_views": {},
+      "month_base": {
+        "2026-12": 14589
+      },
+      "fetched": "2026-12-04",
       "history": {
-        "dates": [],
-        "subs": [],
-        "views": []
+        "dates": [
+          "2026-12-04"
+        ],
+        "followers": [
+          10
+        ],
+        "total_views": [
+          14589
+        ]
       }
     },
     {
@@ -346,14 +355,23 @@ let SUB_CHANNELS = {
       "name": "異界放送",
       "url": "https://www.instagram.com/ikaihousou/",
       "handle": "@ikaihousou",
-      "subs": null,
-      "views": null,
-      "videos": null,
-      "fetched": null,
+      "followers": 0,
+      "total_views": 881,
+      "monthly_views": {
+        "2026-11": 875,
+        "2026-12": 6
+      },
+      "fetched": "2026-12-04",
       "history": {
-        "dates": [],
-        "subs": [],
-        "views": []
+        "dates": [
+          "2026-12-04"
+        ],
+        "followers": [
+          0
+        ],
+        "total_views": [
+          881
+        ]
       }
     },
     {
@@ -362,14 +380,23 @@ let SUB_CHANNELS = {
       "name": "異界放送 Thailand（タイ語版）",
       "url": "https://www.instagram.com/ikaihousou_thailand/",
       "handle": "@ikaihousou_thailand",
-      "subs": null,
-      "views": null,
-      "videos": null,
-      "fetched": null,
+      "followers": 114,
+      "total_views": 381,
+      "monthly_views": {
+        "2026-11": 379,
+        "2026-12": 2
+      },
+      "fetched": "2026-12-04",
       "history": {
-        "dates": [],
-        "subs": [],
-        "views": []
+        "dates": [
+          "2026-12-04"
+        ],
+        "followers": [
+          114
+        ],
+        "total_views": [
+          381
+        ]
       }
     }
   ]
@@ -1271,6 +1298,13 @@ function renderSubTrend() {
 }
 
 // ========== SUB CHANNELS ==========
+// 月タブ（4月始まり）の位置 → "YYYY-MM"
+function subMonthKey(idx) {
+  const m = idx <= 8 ? idx + 4 : idx - 8;
+  const y = idx <= 8 ? 2026 : 2027;
+  return y + '-' + String(m).padStart(2, '0');
+}
+
 function renderSubChannels() {
   const body = document.getElementById('subChannelBody');
   const sub  = document.getElementById('subChannelSub');
@@ -1279,30 +1313,20 @@ function renderSubChannels() {
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const num = v => (v === null || v === undefined) ? '—' : Number(v).toLocaleString();
   const platformLabel = { youtube: 'YouTube', instagram: 'Instagram' };
+  const ym = subMonthKey(selectedIdx);
 
-  sub.textContent = SUB_CHANNELS.updated
-    ? '最終更新 ' + SUB_CHANNELS.updated + '（YouTubeは毎朝の自動更新で取得）'
-    : '次回の自動更新で数値が入ります';
+  document.getElementById('subChannelMonth').textContent = MONTHS[selectedIdx];
+  sub.textContent = SUB_CHANNELS.updated ? '最終更新 ' + SUB_CHANNELS.updated + '（毎日自動更新）' : '次回の自動更新で数値が入ります';
 
   body.innerHTML = SUB_CHANNELS.items.map(it => {
-    const isYt = it.platform === 'youtube';
-    // 前回比＝履歴の直前の値との差（登録者）
-    let diff = '—';
-    const hs = it.history && Array.isArray(it.history.subs) ? it.history.subs.filter(v => v !== null && v !== undefined) : [];
-    if (hs.length >= 2) {
-      const d = hs[hs.length - 1] - hs[hs.length - 2];
-      const color = d > 0 ? 'var(--accent2)' : (d < 0 ? 'var(--accent3)' : 'var(--muted)');
-      diff = '<span style="color:' + color + '">' + (d > 0 ? '+' : '') + d.toLocaleString() + '</span>';
-    }
-    const meta = (platformLabel[it.platform] || esc(it.platform)) + (it.handle ? ' ' + esc(it.handle) : '')
-               + (isYt ? '' : '・数値の自動取得なし');
+    const meta = (platformLabel[it.platform] || esc(it.platform)) + (it.handle ? ' ' + esc(it.handle) : '');
     const url = /^https:\/\//.test(it.url || '') ? it.url : '#';
+    const monthly = it.monthly_views ? it.monthly_views[ym] : undefined;
     return '<tr>'
       + '<td><a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(it.name) + '</a><div class="subch-meta">' + meta + '</div></td>'
-      + '<td>' + num(it.subs) + '</td>'
-      + '<td>' + diff + '</td>'
-      + '<td>' + (isYt ? num(it.views) : '—') + '</td>'
-      + '<td>' + (isYt ? num(it.videos) : '—') + '</td>'
+      + '<td>' + num(monthly) + '</td>'
+      + '<td>' + num(it.total_views) + '</td>'
+      + '<td>' + num(it.followers) + '</td>'
       + '</tr>';
   }).join('');
 }
