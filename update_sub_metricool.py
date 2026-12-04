@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-サブチャンネル（Instagram）の数値を index.html の SUB_CHANNELS に書き込む。
+サブチャンネル（Instagram・X）の数値を index.html の SUB_CHANNELS に書き込む。
 ============================================================================
-Instagram の数値はこの Mac からは取れないため、定期タスクが Metricool から取った結果を渡す。
+Instagram と X の数値はこの Mac からは取れないため、定期タスクが Metricool から取った結果を渡す。
 
-  python3 update_sub_instagram.py --key ikai_instagram --from 2026-11-01 --rows rows.json
+  python3 update_sub_metricool.py --key ikai_instagram --from 2026-11-01 --rows rows.json
 
-  --key   fetch_youtube.py の SUB_CHANNELS にある key（platform が instagram のもの）
+  --key   fetch_youtube.py の SUB_CHANNELS にある key（platform が instagram か x のもの）
   --from  Metricool に問い合わせた期間の開始日（必ず月の1日）。この月以降の月間再生数を置き換える
-  --rows  Metricool の getAnalyticsDataByMetrics（metrics は IGEV01=フォロワー数, IGEV05=表示回数 の順）
-          の結果 JSON をそのまま保存したファイル。{"rows": [[followers, views, "YYYYMMDD"], ...]}
+  --rows  Metricool の getAnalyticsDataByMetrics の結果 JSON をそのまま保存したファイル。
+          {"rows": [[followers, views, "YYYYMMDD"], ...]}
+          metrics の順番は Instagram が ["IGEV01", "IGEV05"]（フォロワー数, 表示回数）、
+          X が ["TTEV01", "TTEV11"]（フォロワー数, インプレッション）。
 
 書き換えるのは指定した key の項目だけ。ほかの項目（YouTube など）には触らない。
+総合再生数は、記録してある月間再生数の合計。
 """
 import argparse
 import json
@@ -78,8 +81,8 @@ def main():
     item = next((it for it in data.get("items", []) if it.get("key") == args.key), None)
     if item is None:
         sys.exit(f"key {args.key} が SUB_CHANNELS にありません")
-    if item.get("platform") != "instagram":
-        sys.exit(f"key {args.key} は instagram ではありません")
+    if item.get("platform") not in ("instagram", "x"):
+        sys.exit(f"key {args.key} は instagram / x ではありません")
 
     mv = dict(item.get("monthly_views") or {})
     # 問い合わせた期間に入る月は、データが無ければ 0 として置き換える

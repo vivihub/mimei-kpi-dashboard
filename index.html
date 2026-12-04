@@ -320,7 +320,7 @@ let ACTUALS = {
   ]
 };
 
-// サブチャンネル（YouTube は fetch_youtube.py、Instagram は update_sub_instagram.py が自動更新）
+// サブチャンネル（YouTube は fetch_youtube.py、Instagram・X は update_sub_metricool.py が自動更新）
 let SUB_CHANNELS = {
   "updated": "2026-12-04",
   "items": [
@@ -425,6 +425,63 @@ let SUB_CHANNELS = {
         ],
         "total_views": [
           381
+        ]
+      }
+    },
+    {
+      "key": "mimei_instagram",
+      "platform": "instagram",
+      "name": "未明シアター",
+      "url": "https://www.instagram.com/mimei_theater/",
+      "handle": "@mimei_theater",
+      "followers": 10936,
+      "total_views": 18778557,
+      "monthly_views": {
+        "2026-04": 3397324,
+        "2026-05": 3985924,
+        "2026-06": 2601361,
+        "2026-07": 2093509,
+        "2026-08": 1508489,
+        "2026-09": 2573758,
+        "2026-10": 1364539,
+        "2026-11": 1170224,
+        "2026-12": 83429
+      },
+      "fetched": "2026-12-04",
+      "history": {
+        "dates": [
+          "2026-12-04"
+        ],
+        "followers": [
+          10936
+        ],
+        "total_views": [
+          18778557
+        ]
+      }
+    },
+    {
+      "key": "mimei_x",
+      "platform": "x",
+      "name": "未明シアター",
+      "url": "https://x.com/mimei_theater",
+      "handle": "@mimei_theater",
+      "followers": 790,
+      "total_views": 61168,
+      "monthly_views": {
+        "2026-11": 39980,
+        "2026-12": 21188
+      },
+      "fetched": "2026-12-04",
+      "history": {
+        "dates": [
+          "2026-12-04"
+        ],
+        "followers": [
+          790
+        ],
+        "total_views": [
+          61168
         ]
       }
     }
@@ -1341,7 +1398,7 @@ function renderSubChannels() {
 
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const num = v => (v === null || v === undefined) ? '—' : Number(v).toLocaleString();
-  const platformLabel = { youtube: 'YouTube', instagram: 'Instagram' };
+  const platformLabel = { youtube: 'YouTube', instagram: 'Instagram', x: 'X' };
   const ym = subMonthKey(selectedIdx);
 
   document.getElementById('subChannelMonth').textContent = MONTHS[selectedIdx];

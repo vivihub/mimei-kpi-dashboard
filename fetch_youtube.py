@@ -58,7 +58,7 @@ FISCAL_MONTHS = [
 # ここに並べたチャンネルが、ダッシュボードの「サブチャンネル」欄（月間再生数・総合再生数・フォロワー数）に出る。
 #   platform "youtube"   : このスクリプトが毎朝、公開統計（登録者数・総再生数）を取得する。
 #                          月間再生数は「総再生数 − その月の最初に記録した総再生数」で出す。
-#   platform "instagram" : このスクリプトは触らない。update_sub_instagram.py（Metricool の数値を
+#   platform "instagram" / "x" : このスクリプトは触らない。update_sub_metricool.py（Metricool の数値を
 #                          定期タスクが渡す）が更新する。ここでは一覧への登録だけ。
 SUB_CHANNELS = [
     {
@@ -88,6 +88,20 @@ SUB_CHANNELS = [
         "name": "異界放送 Thailand（タイ語版）",
         "handle": "@ikaihousou_thailand",
         "url": "https://www.instagram.com/ikaihousou_thailand/",
+    },
+    {
+        "key": "mimei_instagram",
+        "platform": "instagram",
+        "name": "未明シアター",
+        "handle": "@mimei_theater",
+        "url": "https://www.instagram.com/mimei_theater/",
+    },
+    {
+        "key": "mimei_x",
+        "platform": "x",
+        "name": "未明シアター",
+        "handle": "@mimei_theater",
+        "url": "https://x.com/mimei_theater",
     },
 ]
 SUB_HISTORY_MAX = 800   # 日次履歴の保持日数
@@ -432,7 +446,7 @@ def get_sub_channels(youtube, debug=False):
     Returns: { "updated": "YYYY-MM-DD", "items": [...] }
       各 item: followers / total_views / monthly_views{"YYYY-MM": n} / month_base{"YYYY-MM": 月初の総再生数}
                / history{dates, followers, total_views}
-    Instagram の item は index.html に入っている値をそのまま残す（update_sub_instagram.py の担当）。
+    Instagram の item は index.html に入っている値をそのまま残す（update_sub_metricool.py の担当）。
     取得に失敗したチャンネルも前回の値を残す（本体の更新は止めない）。
     """
     today_d = date.today()
@@ -507,7 +521,7 @@ def get_sub_channels(youtube, debug=False):
         elif conf.get("platform") == "youtube":
             print(f"  ⚠️  {conf['name']}: 取得できませんでした（channel_id を確認してください）")
         else:
-            print(f"  ・ {conf['name']}: 変更なし（{conf.get('platform')} は update_sub_instagram.py が更新）")
+            print(f"  ・ {conf['name']}: 変更なし（{conf.get('platform')} は update_sub_metricool.py が更新）")
         if not item["month_base"]:
             item.pop("month_base")           # YouTube 以外には不要
         items.append(item)
