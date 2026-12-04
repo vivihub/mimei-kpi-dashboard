@@ -69,6 +69,13 @@ SUB_CHANNELS = [
         "url": "https://www.youtube.com/channel/UC15HVDvEfp8tdHlkGnjAO8Q",
     },
     {
+        "key": "watashi_youtube",
+        "platform": "youtube",
+        "name": "ワタシ【短編ホラー紹介】（切り抜き）",
+        "channel_id": "UCxFAeeOEPNvU_h8jVAax3Jw",
+        "url": "https://www.youtube.com/channel/UCxFAeeOEPNvU_h8jVAax3Jw",
+    },
+    {
         "key": "ikai_instagram",
         "platform": "instagram",
         "name": "異界放送",
