@@ -120,6 +120,17 @@
   .sub-trend-title { font-size: 14px; font-weight: 600; color: var(--text); }
   .sub-trend-current { font-size: 22px; font-weight: 700; color: var(--accent2); }
   .sub-trend-sub { font-size: 12px; color: var(--muted); margin-top: 2px; margin-bottom: 14px; }
+
+  /* SUB CHANNELS */
+  .subch-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .subch-table th { background: transparent; color: var(--muted); font-size: 11px; font-weight: 500; letter-spacing: .5px; text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .subch-table td { text-align: right; padding: 10px; border-bottom: 1px solid var(--border); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .subch-table th:first-child, .subch-table td:first-child { text-align: left; white-space: normal; }
+  .subch-table tbody tr:last-child td { border-bottom: none; }
+  .subch-table a { color: var(--text); text-decoration: none; font-weight: 600; }
+  .subch-table a:hover { color: var(--accent); }
+  .subch-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .subch-wrap { overflow-x: auto; }
 </style>
 </head>
 <body>
@@ -153,6 +164,22 @@
       </div>
     </div>
     <canvas id="chartSubDaily" height="90"></canvas>
+  </div>
+
+  <!-- SUB CHANNELS -->
+  <div class="sub-trend-card" id="subChannelCard">
+    <div class="sub-trend-header">
+      <div>
+        <div class="sub-trend-title">📡 サブチャンネル</div>
+        <div class="sub-trend-sub" id="subChannelSub">—</div>
+      </div>
+    </div>
+    <div class="subch-wrap">
+      <table class="subch-table">
+        <thead><tr><th>チャンネル</th><th>登録者・フォロワー</th><th>前回比</th><th>総再生数</th><th>動画数</th></tr></thead>
+        <tbody id="subChannelBody"></tbody>
+      </table>
+    </div>
   </div>
 
   <!-- KPI CARDS -->
@@ -290,6 +317,61 @@ let ACTUALS = {
     null,
     null,
     null
+  ]
+};
+
+// サブチャンネル（fetch_youtube.py の SUB_CHANNELS＝更新リストから自動更新）
+let SUB_CHANNELS = {
+  "updated": null,
+  "items": [
+    {
+      "key": "kaii_youtube",
+      "platform": "youtube",
+      "name": "聞かせて、怪異放送。",
+      "url": "https://www.youtube.com/channel/UC15HVDvEfp8tdHlkGnjAO8Q",
+      "handle": null,
+      "subs": null,
+      "views": null,
+      "videos": null,
+      "fetched": null,
+      "history": {
+        "dates": [],
+        "subs": [],
+        "views": []
+      }
+    },
+    {
+      "key": "ikai_instagram",
+      "platform": "instagram",
+      "name": "異界放送",
+      "url": "https://www.instagram.com/ikaihousou/",
+      "handle": "@ikaihousou",
+      "subs": null,
+      "views": null,
+      "videos": null,
+      "fetched": null,
+      "history": {
+        "dates": [],
+        "subs": [],
+        "views": []
+      }
+    },
+    {
+      "key": "ikai_instagram_th",
+      "platform": "instagram",
+      "name": "異界放送 Thailand（タイ語版）",
+      "url": "https://www.instagram.com/ikaihousou_thailand/",
+      "handle": "@ikaihousou_thailand",
+      "subs": null,
+      "views": null,
+      "videos": null,
+      "fetched": null,
+      "history": {
+        "dates": [],
+        "subs": [],
+        "views": []
+      }
+    }
   ]
 };
 
@@ -1188,6 +1270,43 @@ function renderSubTrend() {
   });
 }
 
+// ========== SUB CHANNELS ==========
+function renderSubChannels() {
+  const body = document.getElementById('subChannelBody');
+  const sub  = document.getElementById('subChannelSub');
+  if (!body || typeof SUB_CHANNELS === 'undefined' || !SUB_CHANNELS || !Array.isArray(SUB_CHANNELS.items)) return;
+
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const num = v => (v === null || v === undefined) ? '—' : Number(v).toLocaleString();
+  const platformLabel = { youtube: 'YouTube', instagram: 'Instagram' };
+
+  sub.textContent = SUB_CHANNELS.updated
+    ? '最終更新 ' + SUB_CHANNELS.updated + '（YouTubeは毎朝の自動更新で取得）'
+    : '次回の自動更新で数値が入ります';
+
+  body.innerHTML = SUB_CHANNELS.items.map(it => {
+    const isYt = it.platform === 'youtube';
+    // 前回比＝履歴の直前の値との差（登録者）
+    let diff = '—';
+    const hs = it.history && Array.isArray(it.history.subs) ? it.history.subs.filter(v => v !== null && v !== undefined) : [];
+    if (hs.length >= 2) {
+      const d = hs[hs.length - 1] - hs[hs.length - 2];
+      const color = d > 0 ? 'var(--accent2)' : (d < 0 ? 'var(--accent3)' : 'var(--muted)');
+      diff = '<span style="color:' + color + '">' + (d > 0 ? '+' : '') + d.toLocaleString() + '</span>';
+    }
+    const meta = (platformLabel[it.platform] || esc(it.platform)) + (it.handle ? ' ' + esc(it.handle) : '')
+               + (isYt ? '' : '・数値の自動取得なし');
+    const url = /^https:\/\//.test(it.url || '') ? it.url : '#';
+    return '<tr>'
+      + '<td><a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(it.name) + '</a><div class="subch-meta">' + meta + '</div></td>'
+      + '<td>' + num(it.subs) + '</td>'
+      + '<td>' + diff + '</td>'
+      + '<td>' + (isYt ? num(it.views) : '—') + '</td>'
+      + '<td>' + (isYt ? num(it.videos) : '—') + '</td>'
+      + '</tr>';
+  }).join('');
+}
+
 function renderAll() {
   renderTabs();
   renderKPIs();
@@ -1195,6 +1314,7 @@ function renderAll() {
   renderCharts();
   renderTable();
   renderSubTrend();
+  renderSubChannels();
 }
 
 // ========== SAVE ==========

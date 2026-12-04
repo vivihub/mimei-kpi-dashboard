@@ -46,12 +46,43 @@ SCOPES = [
 CLIENT_SECRET_FILE = "client_secret.json"   # Google Cloud からダウンロードしたファイル
 TOKEN_FILE         = "token.json"            # 認証後に自動生成
 DASHBOARD_FILE     = "index.html"            # 更新対象の HTML
+SUB_BLOCK_PATTERN  = r"let SUB_CHANNELS\s*=\s*(\{[\s\S]*?\n\});"   # index.html 内のサブチャンネル欄のデータ
 
 # 2026年度の月一覧 (年, 月) 順で 12ヶ月
 FISCAL_MONTHS = [
     (2026, 4), (2026, 5), (2026, 6), (2026, 7), (2026, 8), (2026, 9),
     (2026, 10), (2026, 11), (2026, 12), (2027, 1), (2027, 2), (2027, 3),
 ]
+
+# ── サブチャンネル更新リスト ──────────────────────────
+# ここに並べたチャンネルが、毎日の自動更新でダッシュボードの「サブチャンネル」欄に反映される。
+#   platform "youtube"   : channel_id を書けば、登録者数・総再生数・動画数を公開統計から毎日取得する
+#                          （未明シアターの認証のままで取得できる。収益などの非公開の数値は取れない）
+#   platform "instagram" : このスクリプトでは数値を取得しない（一覧に表示するだけ）
+SUB_CHANNELS = [
+    {
+        "key": "kaii_youtube",
+        "platform": "youtube",
+        "name": "聞かせて、怪異放送。",
+        "channel_id": "UC15HVDvEfp8tdHlkGnjAO8Q",
+        "url": "https://www.youtube.com/channel/UC15HVDvEfp8tdHlkGnjAO8Q",
+    },
+    {
+        "key": "ikai_instagram",
+        "platform": "instagram",
+        "name": "異界放送",
+        "handle": "@ikaihousou",
+        "url": "https://www.instagram.com/ikaihousou/",
+    },
+    {
+        "key": "ikai_instagram_th",
+        "platform": "instagram",
+        "name": "異界放送 Thailand（タイ語版）",
+        "handle": "@ikaihousou_thailand",
+        "url": "https://www.instagram.com/ikaihousou_thailand/",
+    },
+]
+SUB_HISTORY_MAX = 800   # 日次履歴の保持日数
 
 # ── 認証 ─────────────────────────────────────────────
 def get_credentials(force_reauth: bool = False):
@@ -367,7 +398,94 @@ def get_daily_subscribers(youtube, analytics, debug=False):
     return {"dates": dates, "counts": counts}
 
 
-def update_dashboard(actuals_dict: dict, daily_subs: dict = None):
+def load_sub_channels():
+    """index.html に入っている SUB_CHANNELS（前回までの値と日次履歴）を読む。無ければ空。"""
+    if not os.path.exists(DASHBOARD_FILE):
+        return {}
+    with open(DASHBOARD_FILE, "r", encoding="utf-8") as f:
+        html = f.read()
+    m = re.search(SUB_BLOCK_PATTERN, html)
+    if not m:
+        return {}
+    try:
+        data = json.loads(m.group(1))
+    except Exception:
+        return {}
+    return {item.get("key"): item for item in data.get("items", []) if item.get("key")}
+
+
+def get_sub_channels(youtube, debug=False):
+    """
+    SUB_CHANNELS（更新リスト）の現在値を取得し、前回までの日次履歴に今日の値を足して返す。
+    Returns: { "updated": "YYYY-MM-DD", "items": [...] }
+    取得に失敗したチャンネルは前回の値をそのまま残す（本体の更新は止めない）。
+    """
+    today = date.today().strftime("%Y-%m-%d")
+    prev = load_sub_channels()
+
+    # YouTube は ID をまとめて1回で取得（公開統計。クォータ1）
+    stats_by_id = {}
+    yt_ids = [c["channel_id"] for c in SUB_CHANNELS if c.get("platform") == "youtube" and c.get("channel_id")]
+    if yt_ids:
+        try:
+            resp = youtube.channels().list(part="snippet,statistics", id=",".join(yt_ids), maxResults=50).execute()
+            for ch in resp.get("items", []):
+                stats_by_id[ch["id"]] = ch
+            if debug:
+                print(f"  [DEBUG] sub channels: {len(resp.get('items', []))} / {len(yt_ids)} 件取得")
+        except Exception as e:
+            print(f"  ⚠️  サブチャンネルの取得エラー（前回の値を残します）: {e}")
+
+    def to_int(v):
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return None
+
+    items = []
+    for conf in SUB_CHANNELS:
+        old = prev.get(conf["key"], {})
+        item = {
+            "key":      conf["key"],
+            "platform": conf.get("platform"),
+            "name":     conf.get("name"),
+            "url":      conf.get("url"),
+            "handle":   conf.get("handle"),
+            "subs":     old.get("subs"),
+            "views":    old.get("views"),
+            "videos":   old.get("videos"),
+            "fetched":  old.get("fetched"),
+            "history":  old.get("history") or {"dates": [], "subs": [], "views": []},
+        }
+        ch = stats_by_id.get(conf.get("channel_id"))
+        if ch:
+            st = ch.get("statistics", {})
+            subs = None if st.get("hiddenSubscriberCount") else to_int(st.get("subscriberCount"))
+            item.update({
+                "subs":    subs,
+                "views":   to_int(st.get("viewCount")),
+                "videos":  to_int(st.get("videoCount")),
+                "fetched": today,
+            })
+            h = item["history"]
+            if h["dates"] and h["dates"][-1] == today:      # 同じ日に2回実行したら上書き
+                h["subs"][-1], h["views"][-1] = item["subs"], item["views"]
+            else:
+                h["dates"].append(today); h["subs"].append(item["subs"]); h["views"].append(item["views"])
+            for k in ("dates", "subs", "views"):
+                h[k] = h[k][-SUB_HISTORY_MAX:]
+            subs_txt = f"{subs:,}" if subs is not None else "非公開"
+            print(f"  📡 {conf['name']}: 登録者 {subs_txt} / 総再生 {item['views']:,} / 動画 {item['videos']:,}")
+        elif conf.get("platform") == "youtube":
+            print(f"  ⚠️  {conf['name']}: 取得できませんでした（channel_id を確認してください）")
+        else:
+            print(f"  ・ {conf['name']}: 一覧のみ（{conf.get('platform')} は数値の自動取得なし）")
+        items.append(item)
+
+    return {"updated": today, "items": items}
+
+
+def update_dashboard(actuals_dict: dict, daily_subs: dict = None, sub_channels: dict = None):
     """
     mimei_dashboard.html 内の ACTUALS オブジェクトを更新する。
     """
@@ -396,6 +514,14 @@ def update_dashboard(actuals_dict: dict, daily_subs: dict = None):
             new_html = re.sub(pattern_daily, new_daily, new_html)
         else:
             print("⚠️  DAILY_SUBS が見つかりません。index.html を最新版に更新してください。")
+
+    # SUB_CHANNELS（サブチャンネル欄）を更新
+    if sub_channels is not None:
+        new_sub = f"let SUB_CHANNELS = {json.dumps(sub_channels, ensure_ascii=False, indent=2)};"
+        if re.search(SUB_BLOCK_PATTERN, new_html):
+            new_html = re.sub(SUB_BLOCK_PATTERN, lambda _m: new_sub, new_html, count=1)
+        else:
+            print("⚠️  SUB_CHANNELS が見つかりません。index.html を最新版に更新してください。")
 
     with open(DASHBOARD_FILE, "w", encoding="utf-8") as f:
         f.write(new_html)
@@ -468,9 +594,17 @@ def main():
     print("\n📅 日次チャンネル登録者数を取得しています...")
     daily_subs = get_daily_subscribers(youtube, analytics, debug=args.debug)
 
+    # サブチャンネル（更新リスト）の現在値を取得
+    print("\n📡 サブチャンネルを取得しています...")
+    try:
+        sub_channels = get_sub_channels(youtube, debug=args.debug)
+    except Exception as e:   # サブチャンネル側の不具合で本体の更新を止めない
+        print(f"  ⚠️  サブチャンネルの処理でエラー（今回は更新しません）: {e}")
+        sub_channels = None
+
     # HTML を更新
     print()
-    update_dashboard(actuals, daily_subs=daily_subs)
+    update_dashboard(actuals, daily_subs=daily_subs, sub_channels=sub_channels)
 
     # ブラウザで開く（対話実行のときだけ。自動実行ではChromeへのAppleEventが
     # タイムアウトして処理が止まることがあるため開かない）
