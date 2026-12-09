@@ -130,6 +130,9 @@
   .subch-table a { color: var(--text); text-decoration: none; font-weight: 600; }
   .subch-table a:hover { color: var(--accent); }
   .subch-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .subch-delta { font-size: 11px; margin-top: 2px; color: var(--muted); }
+  .subch-delta.up { color: var(--green); }
+  .subch-delta.down { color: var(--red); }
   .subch-wrap { overflow-x: auto; }
 </style>
 </head>
@@ -1506,15 +1509,36 @@ function renderSubChannels() {
   document.getElementById('subChannelMonth').textContent = MONTHS[selectedIdx];
   sub.textContent = SUB_CHANNELS.updated ? '最終更新 ' + SUB_CHANNELS.updated + '（毎日自動更新）' : '次回の自動更新で数値が入ります';
 
+  // 前日比: 日次履歴（history）の最新とその1つ前の記録の差
+  const lastTwo = arr => {
+    if (!Array.isArray(arr) || arr.length < 2) return null;
+    const a = arr[arr.length - 2], b = arr[arr.length - 1];
+    if (a === null || a === undefined || b === null || b === undefined) return null;
+    return Number(b) - Number(a);
+  };
+  const delta = d => {
+    if (d === null || isNaN(d)) return '<div class="subch-delta">前日比 —</div>';
+    const cls = d > 0 ? ' up' : d < 0 ? ' down' : '';
+    const sign = d > 0 ? '+' : d < 0 ? '−' : '±';
+    return '<div class="subch-delta' + cls + '">前日比 ' + sign + Math.abs(d).toLocaleString() + '</div>';
+  };
+
   body.innerHTML = SUB_CHANNELS.items.map(it => {
+    const h = it.history || {};
+    const dates = Array.isArray(h.dates) ? h.dates : [];
+    const dViews = lastTwo(h.total_views);
+    const dFollowers = lastTwo(h.followers);
+    // 月間の前日比は、最新2回の記録が同じ月で、その月のタブを開いているときだけ出す
+    const d1 = dates[dates.length - 1] || '', d0 = dates[dates.length - 2] || '';
+    const dMonthly = (d1.slice(0, 7) === ym && d0.slice(0, 7) === ym) ? dViews : undefined;
     const meta = (platformLabel[it.platform] || esc(it.platform)) + (it.handle ? ' ' + esc(it.handle) : '');
     const url = /^https:\/\//.test(it.url || '') ? it.url : '#';
     const monthly = it.monthly_views ? it.monthly_views[ym] : undefined;
     return '<tr>'
       + '<td><a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(it.name) + '</a><div class="subch-meta">' + meta + '</div></td>'
-      + '<td>' + num(monthly) + '</td>'
-      + '<td>' + num(it.total_views) + '</td>'
-      + '<td>' + num(it.followers) + '</td>'
+      + '<td>' + num(monthly) + (dMonthly === undefined ? '' : delta(dMonthly)) + '</td>'
+      + '<td>' + num(it.total_views) + delta(dViews) + '</td>'
+      + '<td>' + num(it.followers) + delta(dFollowers) + '</td>'
       + '</tr>';
   }).join('');
 }
